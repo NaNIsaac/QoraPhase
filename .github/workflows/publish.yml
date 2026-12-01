@@ -9,7 +9,7 @@ on:
 
 jobs:
   gates:
-    uses: NaNIsaac/.github/.github/workflows/publish-gates.yml@e2bfb9b4aa7820e8efe43afddf2d2308c6069ae3
+    uses: NaNIsaac/.github/.github/workflows/publish-gates.yml@7650b4b6aa3b7592ab60162406f0ef534bd7cd59
     permissions:
       contents: read
     with:
