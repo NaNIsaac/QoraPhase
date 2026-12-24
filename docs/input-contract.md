@@ -36,8 +36,9 @@ used:
   array size per axis. Without the 2π in q (q in 1/length), drop the 2π.
 - For a rocking scan phased in detector frame, **B** is not orthogonal (the rocking axis is
   sheared against the detector axes), and so neither is **R**. Keep **B** with the result;
-  [QoraGeom](https://github.com/NaNIsaac/QoraGeom) builds it from the SPEC geometry and
-  resamples a reconstruction to lab axes.
+  [QoraGeom](https://github.com/NaNIsaac/QoraGeom) builds it from the scan angles
+  (`rocking_scan_geometry`) and resamples a reconstruction to lab axes; reading a SPEC file is
+  CXD's job (`cxd.io`).
 - QoraPhase's FFT is unitary and centre-origin. The sign convention of the forward
   transform decides which of the two twin objects (r, φ) and (−r, −φ) is "the" object; a
   phase-retrieval result is only defined up to that twin, a global phase and a
