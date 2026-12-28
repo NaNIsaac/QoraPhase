@@ -32,6 +32,10 @@ Fixed before the runs:
 Changed after the first check and before any timing: the limit was 1e-3 after 51 iterations. No
 single-precision run can meet it, because HIO with shrinkwrap amplifies rounding: the two libraries
 were 4e-6 apart after 25 iterations and 0.12 after 51, the perturbed QoraPhase run 0.13.
+
+Added after the result, as an observation: the lab engine computes in double precision, as the lab
+uses it, and QoraPhaseCU in single. ``measured_driver.m`` with 'single' on the same seeds, into the
+folder ``single`` of ``--out``, separates the part of the ratio that is precision.
 """
 
 import argparse
@@ -228,6 +232,16 @@ def table(args):
         f"- lab engine over QoraPhaseCU: {middle[1] / middle[0]:.1f} ({low:.1f}-{high:.1f}), {verdict}",
         "- sweep, s a start: " + ", ".join(f"batch {b} {s:.3f}" for b, s in found["sweep"].items()),
     ]
+    paths = sorted((out / "single").glob("lab-*.mat"))
+    if paths:
+        single = [loadmat(p, variable_names="seconds")["seconds"].item() for p in paths]
+        middle_single = statistics.median(single)
+        lines.append(
+            f"- lab engine in single precision: {middle_single:.3g} s a start "
+            f"({min(single):.3g}-{max(single):.3g}), {len(single)} runs; a start takes "
+            f"{middle_single / np.median(ours['seconds']):.1f} times QoraPhaseCU's, in double "
+            f"{np.median(lab['seconds']) / np.median(ours['seconds']):.1f} times"
+        )
     text = "\n".join(lines) + "\n"
     (out / "speed.md").write_text(text, encoding="utf-8")
     print(text)
