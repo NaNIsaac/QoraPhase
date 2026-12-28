@@ -56,8 +56,9 @@ DRAWS = 10000
 CHECKED = 51
 
 
-def gpu_recipe(count=None):
-    """``legacy.matched_recipe`` in QoraPhaseCU's operations; its first *count* segments."""
+def gpu_recipe(count=None, updates=True):
+    """``legacy.matched_recipe`` in QoraPhaseCU's operations: its first *count* segments, or all of
+    it without the support *updates*."""
     import qoraphasecu as qpc
 
     stages = []
@@ -65,7 +66,9 @@ def gpu_recipe(count=None):
         step = qpc.ER(1) if alg == "ER" else qpc.HIO(1, 0.9)
         if cut:
             step = qpc.detwin(step, cut="quadrant")
-        body = qpc.repeat(n, *([qpc.Shrinkwrap(THRESHOLD, sigma)] if shrink else []), step)
+        body = qpc.repeat(
+            n, *([qpc.Shrinkwrap(THRESHOLD, sigma)] if shrink and updates else []), step
+        )
         stages.append(body if width >= 1 else qpc.window(body, width=width))
     return qpc.Recipe(*stages)
 
@@ -82,14 +85,14 @@ def lab_starts(out):
     return (starts * np.sqrt(support.size)).astype(np.complex64)
 
 
-def solve(intensity, starts, batch, **given):
+def solve(intensity, starts, batch, recipe=None, **given):
     import qoraphasecu as qpc
 
     began = time.perf_counter()
     runs = qpc.reconstruct(
         intensity,
         support=box_support(intensity.shape),
-        recipe=gpu_recipe(),
+        recipe=recipe or gpu_recipe(),
         starts=starts,
         batch=batch,
         backend="cuda",
@@ -158,6 +161,34 @@ def measure(args):
     save(Path(args.out) / "same.npz", runs, intensity, timed)
     found = {"first": began / STARTS, "sweep": sweep, "batch": best, "seconds": timed}
     (Path(args.out) / "speed.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    print(found)
+
+
+def parts(args):
+    """Where a QoraPhaseCU call spends its time: the same call with one iteration, and with the
+    support updates left out."""
+    import qoraphasecu as qpc
+    from split import load_intensity
+
+    out = Path(args.out)
+    batch = json.loads((out / "speed.json").read_text(encoding="utf-8"))["batch"]
+    intensity = load_intensity(args.data)
+    starts = lab_starts(args.out)
+    recipes = {
+        "whole": gpu_recipe(),
+        "without support updates": gpu_recipe(updates=False),
+        "one iteration": qpc.Recipe(qpc.ER(1)),
+    }
+    solve(intensity, STARTS, batch, init=starts)
+    found = {name: [] for name in recipes}
+    for _ in range(REPEATS):
+        for name, recipe in recipes.items():
+            seconds = solve(intensity, STARTS, batch, recipe, init=starts)[0]
+            found[name].append(seconds / STARTS)
+    found = {name: statistics.median(v) for name, v in found.items()}
+    found["iterations"] = sum(s[-1] for s in segments())
+    found["updates"] = sum(s[-1] for s in segments() if s[1])
+    (out / "parts.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
     print(found)
 
 
@@ -249,7 +280,7 @@ def table(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("what", choices=("check", "time", "fresh", "table"))
+    parser.add_argument("what", choices=("check", "time", "fresh", "parts", "table"))
     parser.add_argument("--data")
     parser.add_argument("--out", required=True, help="local folder with the lab's start-<seed>.mat")
     parser.add_argument("--lab", help="scores of the lab engine's 60 runs, for table")
@@ -258,7 +289,9 @@ def main():
         parser.error(f"{args.what} needs --data")
     if args.what == "table" and not args.lab:
         parser.error("table needs --lab")
-    {"check": check, "time": measure, "fresh": fresh, "table": table}[args.what](args)
+    {"check": check, "time": measure, "fresh": fresh, "parts": parts, "table": table}[args.what](
+        args
+    )
 
 
 if __name__ == "__main__":
