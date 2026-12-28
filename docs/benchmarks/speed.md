@@ -1,6 +1,6 @@
 # Time to one kept result on dataset A
 
-On one GPU, QoraPhaseCU (single precision) takes 0.28 s for one kept result of the matched recipe and the lab MATLAB engine (double precision, as the lab runs it) 21.7 s: a factor of 58 to 106. Most of the lab engine's time is not GPU work. In a profile, about 60% of it goes into computing Gaussian windows on the CPU, so the factor compares two programs, not two algorithms or two ways of using the card.
+On one GPU, QoraPhaseCU (single precision) takes 0.28 s for one kept result of the matched recipe and the lab MATLAB engine (double precision, as the lab runs it) 21.7 s: a factor of 58 to 106. An iteration takes 0.28 ms against 19.8 ms, all of a start's time included. The factor is between two programs, not two algorithms: about 60% of the lab engine's time, in one profiled run, is 3D Gaussians computed on the CPU.
 
 A kept result is a start with a Fourier residual of 0.313 or below ([outcomes.md](outcomes.md)). Dataset A is the one in [measured.md](measured.md), 128 x 128 x 96 voxels; the data and the objects are not published.
 
