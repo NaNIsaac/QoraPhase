@@ -171,6 +171,7 @@ def report(args):
         errors = np.zeros((n, n))
         for i, j in itertools.combinations(range(n), 2):
             errors[i, j] = errors[j, i] = aligned(objects[i], objects[j], ramp=False)[0]
+        np.save(path.with_suffix(".errors.npy"), errors)
         own = errors[np.triu_indices(n, 1)]
         against = [aligned(o, reference, ramp=False)[0] for o in objects]
         fits = [residual(o, amplitude) for o in objects]
