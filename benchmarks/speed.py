@@ -23,10 +23,15 @@ Fixed before the runs:
   ones here, the lab runs of ``keep.py`` there.
 - The score is seconds a start times starts per kept start. The engines differ when the 95%
   bootstrap interval of the ratio, resampling starts and timings, excludes 1.
-- The comparison stands only if the recipe on the GPU is the recipe scored before: from one lab
-  start, QoraPhase and QoraPhaseCU have to agree to 1e-3 over the first 40 iterations or so
-  (``check``; later HIO amplifies rounding), and ``keep.py`` on the 60 new starts must not find
-  their error inside the outcome worse than the lab engine's.
+- The comparison stands only if the recipe on the GPU is the recipe scored before. From one lab
+  start, after every segment of the first ``CHECKED`` iterations, QoraPhaseCU may lie at most ten
+  times as far from QoraPhase as QoraPhase lies from itself when the start is perturbed by 1e-7
+  (``check``). And ``keep.py`` on the 60 new starts must not find their error inside the outcome
+  worse than the lab engine's.
+
+Changed after the first check and before any timing: the limit was 1e-3 after 51 iterations. No
+single-precision run can meet it, because HIO with shrinkwrap amplifies rounding: the two libraries
+were 4e-6 apart after 25 iterations and 0.12 after 51, the perturbed QoraPhase run 0.13.
 """
 
 import argparse
@@ -44,6 +49,7 @@ REPEATS = 5
 FRESH = 60
 CUTOFF = 0.313
 DRAWS = 10000
+CHECKED = 51
 
 
 def gpu_recipe(count=None):
@@ -100,24 +106,31 @@ def check(args):
     intensity = load_intensity(args.data)
     support = box_support(intensity.shape)
     start = lab_starts(args.out)[0]
-    lengths = np.cumsum([s[-1] for s in segments()])
-    count = int(np.searchsorted(lengths, 40)) + 1
+    noise = np.random.default_rng(0).normal(size=start.shape)
     problem = qp.CDI(intensity, support=support)
-    recipe = qp.Recipe(*matched_recipe(intensity.shape).stages[:count])
-    state = ReconState(jnp.asarray(start), problem.support, jnp.int32(0), jax.random.key(0))
-    state, errors = recipe.run(state, problem)
-    ours = qpc.reconstruct(
-        intensity, support=support, recipe=gpu_recipe(count), init=start, backend="cuda"
-    )
-    theirs = np.asarray(state.obj)
-    distance = float(np.linalg.norm(ours.object - theirs) / np.linalg.norm(theirs))
-    voxels = int((ours.support != np.asarray(state.support)).sum())
-    apart = float(np.abs(ours.errors - np.asarray(errors)).max())
-    print(
-        f"after {lengths[count - 1]} iterations: objects {distance:.1e} apart, "
-        f"{voxels} support voxels differ, errors within {apart:.1e}"
-    )
-    if distance > 1e-3:
+
+    def begin(x):
+        return ReconState(jnp.asarray(x), problem.support, jnp.int32(0), jax.random.key(0))
+
+    def apart(a, b):
+        return float(np.linalg.norm(a - b) / np.linalg.norm(b))
+
+    exact, near = begin(start), begin((start * (1 + 1e-7 * noise)).astype(np.complex64))
+    done, worst = 0, 0.0
+    plan = zip(segments(), matched_recipe(intensity.shape).stages, strict=True)
+    for count, (segment, stage) in enumerate(plan, 1):
+        done += segment[-1]
+        if done > CHECKED:
+            break
+        exact, near = stage.run(exact, problem)[0], stage.run(near, problem)[0]
+        ours = qpc.reconstruct(
+            intensity, support=support, recipe=gpu_recipe(count), init=start, backend="cuda"
+        )
+        theirs = np.asarray(exact.obj)
+        distance, floor = apart(ours.object, theirs), apart(np.asarray(near.obj), theirs)
+        worst = max(worst, distance / floor)
+        print(f"after {done} iterations: GPU {distance:.1e}, perturbed {floor:.1e}", flush=True)
+    if worst > 10:
         raise SystemExit("the GPU recipe does not follow the matched recipe")
 
 
