@@ -109,8 +109,10 @@ def main():
     rng = np.random.default_rng(0)
 
     lines = [
-        "| engine | starts | share in the largest outcome (95% interval) | error inside it "
-        "| Fourier residual, median | phase agreement, lowest shell | starts per kept start |",
+        (
+            "| engine | starts | share in the largest outcome (95% interval) | error inside it "
+            "| Fourier residual, median | phase agreement, lowest shell | starts per kept start |"
+        ),
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
     verdicts, boot = [], {}
