@@ -161,7 +161,7 @@ def report(args):
         "| row | own starts, median (max) | outcomes | vs saved, median | Fourier residual, median (best) | support voxels, median (range) | support voxels by outcome |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
-    for name in rows(intensity.shape):
+    for name in args.rows or rows(intensity.shape):
         path = path_of(args.out, name)
         if not path.exists():
             continue
