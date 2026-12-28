@@ -1,0 +1,238 @@
+"""Time to one kept result on dataset A: 20 starts batched on the GPU against the lab engine.
+
+    ... --with <qoraphasecu wheel> python benchmarks/speed.py check --data <intensity .mat> --out <folder>
+    ... python benchmarks/speed.py time --data ... --out ...
+    ... python benchmarks/speed.py fresh --data ... --out ...
+    ... python benchmarks/speed.py table --out ... --lab <score-lab_engine.npz of keep.py's runs>
+
+``keep.py`` found that the matched recipe and the lab engine tie on what a kept start looks like, so
+the time a kept start costs is what can separate them. Both run on the same card: the matched recipe
+through QoraPhaseCU (``gpu_recipe``), the lab engine through its own GPU path.
+
+Fixed before the runs:
+
+- Starts: the lab engine's own starting objects for 20 seeds (``starts_driver.m``), run by both.
+- Seconds a start, QoraPhaseCU: one call from the array to 20 objects in host memory, transfers
+  and FFT plans included, over 20. Batch sizes 1, 2, 4, 5, 10 and 20 are swept once on random
+  starts, and the fastest is then timed five times on the lab's starts; the median counts. The
+  first call of the process is reported on its own.
+- Seconds a start, lab engine: the median over the 20 seeds of the time ``measured_driver.m`` takes
+  from the start object to the last iterate, run in one session in the same job. Its first run,
+  which carries the session's warm-up, is reported on its own.
+- Starts per kept start: the residual cutoff of ``keep.py`` on 60 random starts of each engine: new
+  ones here, the lab runs of ``keep.py`` there.
+- The score is seconds a start times starts per kept start. The engines differ when the 95%
+  bootstrap interval of the ratio, resampling starts and timings, excludes 1.
+- The comparison stands only if the recipe on the GPU is the recipe scored before: from one lab
+  start, QoraPhase and QoraPhaseCU have to agree to 1e-3 over the first 40 iterations or so
+  (``check``; later HIO amplifies rounding), and ``keep.py`` on the 60 new starts must not find
+  their error inside the outcome worse than the lab engine's.
+"""
+
+import argparse
+import json
+import statistics
+import time
+from pathlib import Path
+
+import numpy as np
+from legacy import THRESHOLD, box_support, matched_recipe, segments
+
+BATCHES = (1, 2, 4, 5, 10, 20)
+STARTS = 20
+REPEATS = 5
+FRESH = 60
+CUTOFF = 0.313
+DRAWS = 10000
+
+
+def gpu_recipe(count=None):
+    """``legacy.matched_recipe`` in QoraPhaseCU's operations; its first *count* segments."""
+    import qoraphasecu as qpc
+
+    stages = []
+    for alg, shrink, cut, sigma, width, n in list(segments())[:count]:
+        step = qpc.ER(1) if alg == "ER" else qpc.HIO(1, 0.9)
+        if cut:
+            step = qpc.detwin(step, cut="quadrant")
+        body = qpc.repeat(n, *([qpc.Shrinkwrap(THRESHOLD, sigma)] if shrink else []), step)
+        stages.append(body if width >= 1 else qpc.window(body, width=width))
+    return qpc.Recipe(*stages)
+
+
+def lab_starts(out):
+    from scipy.io import loadmat
+
+    found = [loadmat(p) for p in sorted(Path(out).glob("start-*.mat"))]
+    starts = np.stack([f["start"] for f in found])
+    support = box_support(starts.shape[1:])
+    if not all(np.array_equal(f["support"], support) for f in found):
+        raise SystemExit("the lab engine's start support is not the box of the matched recipe")
+    # MATLAB's inverse transform divides by n, the unitary one by sqrt(n).
+    return (starts * np.sqrt(support.size)).astype(np.complex64)
+
+
+def solve(intensity, starts, batch, **given):
+    import qoraphasecu as qpc
+
+    began = time.perf_counter()
+    runs = qpc.reconstruct(
+        intensity,
+        support=box_support(intensity.shape),
+        recipe=gpu_recipe(),
+        starts=starts,
+        batch=batch,
+        backend="cuda",
+        **given,
+    )
+    return time.perf_counter() - began, runs
+
+
+def check(args):
+    import jax
+    import jax.numpy as jnp
+    import qoraphasecu as qpc
+    from split import load_intensity
+
+    import qoraphase as qp
+    from qoraphase.core.state import ReconState
+
+    intensity = load_intensity(args.data)
+    support = box_support(intensity.shape)
+    start = lab_starts(args.out)[0]
+    lengths = np.cumsum([s[-1] for s in segments()])
+    count = int(np.searchsorted(lengths, 40)) + 1
+    problem = qp.CDI(intensity, support=support)
+    recipe = qp.Recipe(*matched_recipe(intensity.shape).stages[:count])
+    state = ReconState(jnp.asarray(start), problem.support, jnp.int32(0), jax.random.key(0))
+    state, errors = recipe.run(state, problem)
+    ours = qpc.reconstruct(
+        intensity, support=support, recipe=gpu_recipe(count), init=start, backend="cuda"
+    )
+    theirs = np.asarray(state.obj)
+    distance = float(np.linalg.norm(ours.object - theirs) / np.linalg.norm(theirs))
+    voxels = int((ours.support != np.asarray(state.support)).sum())
+    apart = float(np.abs(ours.errors - np.asarray(errors)).max())
+    print(
+        f"after {lengths[count - 1]} iterations: objects {distance:.1e} apart, "
+        f"{voxels} support voxels differ, errors within {apart:.1e}"
+    )
+    if distance > 1e-3:
+        raise SystemExit("the GPU recipe does not follow the matched recipe")
+
+
+def measure(args):
+    from split import load_intensity
+
+    intensity = load_intensity(args.data)
+    began = solve(intensity, STARTS, STARTS, seed=1)[0]
+    sweep = {}
+    for batch in BATCHES:
+        sweep[batch] = solve(intensity, STARTS, batch, seed=2)[0] / STARTS
+        print(f"batch {batch}: {sweep[batch]:.3f} s a start", flush=True)
+    best = min(sweep, key=sweep.get)
+    starts = lab_starts(args.out)
+    if len(starts) != STARTS:
+        raise SystemExit(f"{len(starts)} lab starts in {args.out}, not {STARTS}")
+    timed = []
+    for _ in range(REPEATS):
+        seconds, runs = solve(intensity, STARTS, best, init=starts)
+        timed.append(seconds / STARTS)
+    save(Path(args.out) / "same.npz", runs, intensity, timed)
+    found = {"first": began / STARTS, "sweep": sweep, "batch": best, "seconds": timed}
+    (Path(args.out) / "speed.json").write_text(json.dumps(found, indent=1), encoding="utf-8")
+    print(found)
+
+
+def save(path, runs, intensity, seconds):
+    from share import save as save_share
+
+    amplitude = np.sqrt(np.clip(intensity, 0, None))
+    save_share(path, [r.object for r in runs], [r.support for r in runs], amplitude, seconds)
+
+
+def fresh(args):
+    from split import load_intensity
+
+    out = Path(args.out)
+    batch = json.loads((out / "speed.json").read_text(encoding="utf-8"))["batch"]
+    intensity = load_intensity(args.data)
+    for k in range(FRESH // STARTS):
+        seconds, runs = solve(intensity, STARTS, batch, seed=100 + k)
+        # The names share.py scores as the matched recipe.
+        save(out / f"M.{k}.npz", runs, intensity, seconds / STARTS)
+
+
+def table(args):
+    from scipy.io import loadmat
+
+    out = Path(args.out)
+    found = json.loads((out / "speed.json").read_text(encoding="utf-8"))
+    # In the order of the runs, so that the session's first comes first.
+    paths = sorted(out.glob("lab-*.mat"), key=lambda p: int(p.stem.partition("-")[2]))
+    lab_seconds = [loadmat(p, variable_names="seconds")["seconds"].item() for p in paths]
+    ours = {
+        "seconds": np.array(found["seconds"]),
+        "first": found["first"],
+        "fits": np.concatenate([np.load(out / f"M.{k}.npz")["fits"] for k in range(3)]),
+    }
+    lab = {
+        "seconds": np.array(lab_seconds),
+        "first": lab_seconds[0],
+        "fits": np.load(args.lab)["fits"],
+    }
+    rng = np.random.default_rng(0)
+
+    def cost(engine):
+        pick = rng.integers(0, len(engine["fits"]), (DRAWS, len(engine["fits"])))
+        kept = (engine["fits"][pick] <= CUTOFF).mean(1)
+        pick = rng.integers(0, len(engine["seconds"]), (DRAWS, len(engine["seconds"])))
+        return np.median(engine["seconds"][pick], 1) / kept
+
+    drawn, middle = [], []
+    lines = [
+        (
+            "| engine | s a start, median (range) | first call, s a start | kept of 60 "
+            "| starts per kept start | s per kept start (95% interval) |"
+        ),
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for name, engine in ((f"QoraPhaseCU, batch {found['batch']}", ours), ("lab engine", lab)):
+        seconds, kept = engine["seconds"], int((engine["fits"] <= CUTOFF).sum())
+        per = len(engine["fits"]) / kept
+        drawn.append(cost(engine))
+        middle.append(statistics.median(seconds) * per)
+        low, high = np.quantile(drawn[-1], [0.025, 0.975])
+        lines.append(
+            f"| {name} | {np.median(seconds):.3g} ({seconds.min():.3g}-{seconds.max():.3g}) "
+            f"| {engine['first']:.3g} | {kept} | {per:.2f} "
+            f"| {middle[-1]:.3g} ({low:.3g}-{high:.3g}) |"
+        )
+    low, high = np.quantile(drawn[1] / drawn[0], [0.025, 0.975])
+    verdict = "they differ" if low > 1 or high < 1 else "a tie"
+    lines += [
+        "",
+        f"- lab engine over QoraPhaseCU: {middle[1] / middle[0]:.1f} ({low:.1f}-{high:.1f}), {verdict}",
+        "- sweep, s a start: " + ", ".join(f"batch {b} {s:.3f}" for b, s in found["sweep"].items()),
+    ]
+    text = "\n".join(lines) + "\n"
+    (out / "speed.md").write_text(text, encoding="utf-8")
+    print(text)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("what", choices=("check", "time", "fresh", "table"))
+    parser.add_argument("--data")
+    parser.add_argument("--out", required=True, help="local folder with the lab's start-<seed>.mat")
+    parser.add_argument("--lab", help="scores of the lab engine's 60 runs, for table")
+    args = parser.parse_args()
+    if args.what != "table" and not args.data:
+        parser.error(f"{args.what} needs --data")
+    if args.what == "table" and not args.lab:
+        parser.error("table needs --lab")
+    {"check": check, "time": measure, "fresh": fresh, "table": table}[args.what](args)
+
+
+if __name__ == "__main__":
+    main()

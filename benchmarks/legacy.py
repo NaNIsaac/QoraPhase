@@ -129,39 +129,45 @@ def step(alg, n):
     return qp.ER(n) if alg == "ER" else qp.HIO(n, BETA)
 
 
-def matched_recipe(shape=(N, N), *, threshold=THRESHOLD, step=step, cut=True, windowed=True):
-    """The MATLAB schedule as QoraPhase stages. Runs of iterations with the same algorithm and
-    shrinkwrap state become one stage; sigma and mask width take their mean over the run.
-
-    The keywords change one step each, for ``benchmarks/split.py``: the shrinkwrap *threshold*,
-    the *step* that turns "ER" or "HIO" and a length into a stage, the quadrant *cut* and the
-    *windowed* detector mask.
-    """
+def segments(cut=True):
+    """The schedule as (algorithm, shrinkwrap, cut to a quadrant, sigma, mask width, length), one
+    per run of iterations that share all but sigma and width, which take their mean over it."""
     plan = schedule()
 
     def key(i):
         # The cut iteration stands alone; the mask schedule ends halfway.
         return (*plan[i][:2], cut and i == TWIN_AT - 1, i < ITERATIONS // 2)
 
-    stages, it = [], 0
+    it = 0
     while it < ITERATIONS:
         end = it + 1
         while end < ITERATIONS and key(end) == key(it):
             end += 1
-        alg, shrink, cut_here, _ = key(it)
         sigma = float(np.mean([p[2] for p in plan[it:end]]))
         width = float(np.mean([p[3] for p in plan[it:end]]))
+        yield (*key(it)[:3], sigma, width, end - it)
+        it = end
+
+
+def matched_recipe(shape=(N, N), *, threshold=THRESHOLD, step=step, cut=True, windowed=True):
+    """The MATLAB schedule as QoraPhase stages, one per entry of ``segments``.
+
+    The keywords change one step each, for ``benchmarks/split.py``: the shrinkwrap *threshold*,
+    the *step* that turns "ER" or "HIO" and a length into a stage, the quadrant *cut* and the
+    *windowed* detector mask.
+    """
+    stages = []
+    for alg, shrink, cut_here, sigma, width, n in segments(cut):
         if cut_here:
             # The engine shrinkwraps first, then updates against that support cut to a quadrant.
             parts = [qp.Shrinkwrap(threshold, sigma)] if shrink else []
             body = Recipe(*parts, Quadrant(Recipe(step(alg, 1))))
         elif shrink:
-            body = Recipe(qp.repeat(end - it, qp.Shrinkwrap(threshold, sigma), step(alg, 1)))
+            body = Recipe(qp.repeat(n, qp.Shrinkwrap(threshold, sigma), step(alg, 1)))
         else:
-            body = Recipe(step(alg, end - it))
+            body = Recipe(step(alg, n))
         mask = detector_mask(width, shape) if windowed else None
         stages.append(body if mask is None else Masked(body, jnp.asarray(mask, jnp.float32)))
-        it = end
     return Recipe(*stages)
 
 
