@@ -50,7 +50,7 @@ This section said that 19 of 20 reruns share one outcome and named the exception
 | common outcome | 45 | 0.096 | 0.311 | 5512 |
 | the other runs | 15 | 0.122 | 0.321 | 5111 |
 
-The two groups lie 0.238 apart (median). Not established: whether chance alone explains the first set. At a rate of 25%, one run or none outside in 20 has a probability of 2%, so another difference between October and December, such as the GPU driver, is not ruled out. The same caution holds for QoraPhase's own-start columns above, which rest on 10 starts each.
+The two groups lie 0.238 apart (median). Not established: whether chance alone explains the first set. At a rate of 25%, one run or none outside in 20 has a probability of 2%, so another difference between October and December, such as the GPU driver, is not ruled out. The same caution holds for QoraPhase's own-start columns above, which rest on 10 starts each. Larger runs of both engines are in [outcomes.md](outcomes.md).
 
 ### The first 20 reruns
 

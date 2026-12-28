@@ -90,6 +90,10 @@
           "link": "benchmarks/measured.md"
         },
         {
+          "text": "Two outcomes and selection",
+          "link": "benchmarks/outcomes.md"
+        },
+        {
           "text": "Lab ER/HIO recipe on simulated BCDI data",
           "link": "benchmarks/bcdi-lab.md"
         },

@@ -388,7 +388,8 @@ def main():
             "0.235 (0.179 on amplitudes alone), against a median of 0.099 (0.079) among QoraPhase's "
             "own starts. Rerun 20 times with the saved parameters, the lab code itself fits to 0.309 at "
             "best, lies 0.234 from its saved reconstruction, and its runs differ by a median of 0.090 "
-            "(0.072) among themselves and 0.092 (0.073) from QoraPhase's matched starts. Physics check "
+            "(0.072) among themselves (later corrected: 60 runs fall into two outcomes, see "
+            "[outcomes.md](outcomes.md)) and 0.092 (0.073) from QoraPhase's matched starts. Physics check "
             "needed: these are the numbers only, read by the owner."
         ),
         "",
