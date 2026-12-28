@@ -94,6 +94,10 @@
           "link": "benchmarks/outcomes.md"
         },
         {
+          "text": "Time to one kept result",
+          "link": "benchmarks/speed.md"
+        },
+        {
           "text": "Lab ER/HIO recipe on simulated BCDI data",
           "link": "benchmarks/bcdi-lab.md"
         },
