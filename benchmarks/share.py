@@ -74,7 +74,7 @@ def run(args):
     table = rows(intensity.shape)
     jobs = [n for n in args.rows or table if n != "M"]
     if args.rows and "M" in args.rows:
-        jobs += [f"M.{SEED + k}" for k in range(CHUNKS)]
+        jobs += [f"M.{args.seed + k}" for k in range(CHUNKS)]
     for name in jobs:
         path = path_of(out, name) if name in table else out / f"{name}.npz"
         if path.exists():
@@ -95,7 +95,7 @@ def run(args):
                 recipe=recipe,
                 starts=STARTS,
                 batch=1,
-                seed=SEED,
+                seed=args.seed,
                 backend="cuda",
             )
         else:
@@ -139,12 +139,15 @@ def score(args):
             ]
     for name, (objects, fits, voxels) in work.items():
         errors = mutual_errors(objects)
+        # The lab runs have no cropped objects on file yet; the recipes' rows do.
+        extra = {"objects": np.stack(objects)} if args.lab else {}
         np.savez(
             out / f"score-{path_of('', name).name}",
             name=name,
             errors=errors,
             fits=fits,
             voxels=voxels,
+            **extra,
         )
         print(f"{name}: scored {len(objects)}", flush=True)
 
@@ -187,6 +190,7 @@ def main():
     parser.add_argument("--data")
     parser.add_argument("--out", required=True, help="local folder for the rows' .npz files")
     parser.add_argument("--rows", nargs="+", help="only these rows; M is the matched recipe")
+    parser.add_argument("--seed", type=int, default=SEED, help="first seed, for run")
     parser.add_argument("--lab", help="folder of lab-<seed>.mat reruns, for score")
     args = parser.parse_args()
     if args.what != "table" and not args.data:
