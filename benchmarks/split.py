@@ -1,8 +1,8 @@
 """Which step makes the default recipe's starts split on a measured dataset.
 
-    uv run --python 3.14+gil --with scipy --with mat-io python benchmarks/split.py run \
+    uv run --python 3.14+gil --extra plot --with scipy --with mat-io python benchmarks/split.py run \
         --data <prepared intensity .mat> --out <local folder> [--rows "D" "D, threshold 0.15"]
-    uv run --python 3.14+gil --with scipy --with mat-io python benchmarks/split.py report \
+    uv run --python 3.14+gil --extra plot --with scipy --with mat-io python benchmarks/split.py report \
         --data <prepared intensity .mat> --out <local folder> --reference <reconstruction prefix>
 
 ``measured.py`` found that the starts of ``default_recipe`` (D) disagree with each other on
@@ -16,9 +16,24 @@ mutual error among D's own starts to ``AGREE`` or below, and switching it back i
 ``SPLIT`` or above. A step that does only one of the two is reported as contributing. If none does
 both, the report says that no single step is the cause.
 
+The suspect, named before the first run, is the shrinkwrap threshold (0.3 in D, 0.15 in M): the
+lab engine's rarer outcome on this dataset is also the one with the smallest support, and a higher
+threshold cuts a smaller support. What refutes it:
+
+- as the cause: "D, threshold 0.15" stays above ``AGREE``, or "M, threshold 0.3" stays below
+  ``SPLIT``;
+- as any part of it: "D, threshold 0.15" stays at ``SPLIT`` or above and "M, threshold 0.3" stays
+  at ``AGREE`` or below;
+- the mechanism, even if the step is the cause: D's starts fall into outcomes whose support sizes
+  do not differ, or 0.15 does not give the larger support.
+
+The two unswitched rows are the check on the setup: D has to split (``SPLIT`` or above) and M has
+to agree (``AGREE`` or below) as they did in ``measured.md``, or no other row is read.
+
 Every row is one ``.npz`` in ``--out``, kept outside the repository (the objects are lab data);
-rows whose file exists are skipped, so a stopped run resumes. The report prints summary numbers
-only.
+rows whose file exists are skipped, so a stopped run resumes. When the file named by
+TEST_QUEUE_PREEMPT appears, the run stops after the current row and exits 75. The report prints
+summary numbers only.
 """
 
 import argparse
@@ -34,6 +49,7 @@ import numpy as np
 import qoraphase as qp
 
 sys.path.insert(0, str(Path(__file__).parent))
+from bcdi_lab_matlab import YIELD, preempt_requested
 from legacy import BETA, box_support, matched_recipe
 from measured import aligned, load_intensity, load_rec, oriented, residual
 
@@ -99,6 +115,9 @@ def run(args):
         if path.exists():
             print(f"{name}: kept", flush=True)
             continue
+        if preempt_requested():
+            print("preempted; the next run goes on from here", flush=True)
+            raise SystemExit(YIELD)
         support, recipe = table[name]
         problem = qp.CDI(intensity, support=support)
         began = time.perf_counter()
@@ -113,9 +132,9 @@ def run(args):
 
 
 def groups(errors):
-    """Sizes of the outcomes, largest first: starts linked by a mutual error below ``SAME``."""
+    """The outcomes, largest first: starts linked by a mutual error below ``SAME``."""
     n = len(errors)
-    left, sizes = set(range(n)), []
+    left, found = set(range(n)), []
     while left:
         reached, queue = set(), [left.pop()]
         while queue:
@@ -124,8 +143,8 @@ def groups(errors):
             near = {j for j in left if errors[i, j] < SAME}
             left -= near
             queue += near
-        sizes.append(len(reached))
-    return sorted(sizes, reverse=True)
+        found.append(sorted(reached))
+    return sorted(found, key=len, reverse=True)
 
 
 def report(args):
@@ -139,8 +158,8 @@ def report(args):
     reference = iterate * support
 
     lines = [
-        "| row | own starts, median (max) | outcomes | vs saved, median | Fourier residual, median (best) | support voxels, median (range) |",
-        "|---|---:|---:|---:|---:|---:|",
+        "| row | own starts, median (max) | outcomes | vs saved, median | Fourier residual, median (best) | support voxels, median (range) | support voxels by outcome |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for name in rows(intensity.shape):
         path = path_of(args.out, name)
@@ -156,11 +175,13 @@ def report(args):
         against = [aligned(o, reference, ramp=False)[0] for o in objects]
         fits = [residual(o, amplitude) for o in objects]
         voxels = [int(s.sum()) for s in kept["supports"]]
+        outcomes = groups(errors)
         lines.append(
             f"| {name} | {np.median(own):.3f} ({own.max():.3f}) "
-            f"| {' + '.join(map(str, groups(errors)))} | {statistics.median(against):.3f} "
+            f"| {' + '.join(str(len(g)) for g in outcomes)} | {statistics.median(against):.3f} "
             f"| {statistics.median(fits):.3f} ({min(fits):.3f}) "
-            f"| {statistics.median(voxels):.0f} ({min(voxels)}-{max(voxels)}) |"
+            f"| {statistics.median(voxels):.0f} ({min(voxels)}-{max(voxels)}) "
+            f"| {', '.join(f'{statistics.median(voxels[i] for i in g):.0f}' for g in outcomes)} |"
         )
         print(lines[-1], flush=True)
     (Path(args.out) / "split.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
