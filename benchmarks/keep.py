@@ -26,9 +26,9 @@ Fixed before the fresh starts were run:
 - Selection works for an engine when the share's interval after selection lies above its interval
   before.
 - The engines differ on the error inside the outcome after selection only when the 95% bootstrap
-  interval of the difference, resampling starts, excludes zero. Otherwise claim 2 is a tie, and
+  interval of the difference, resampling starts, excludes zero. Otherwise they tie on it, and
   what separates the engines is the time a kept start costs.
-- The target set for claim 2 is a mutual error of 0.09 or below at a residual of 0.311 or below,
+- The target is a mutual error of 0.09 or below at a residual of 0.311 or below,
   both medians over the kept starts. It is reported as reached or not for each engine.
 
 Selection prefers the better fit. It does not show that the outcome it keeps is the physical one.
