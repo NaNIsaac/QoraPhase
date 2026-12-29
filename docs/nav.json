@@ -78,12 +78,20 @@
           "link": "bcdi-support.md"
         },
         {
+          "text": "Five questions on measured data",
+          "link": "benchmarks/summary.md"
+        },
+        {
           "text": "Benchmark ladder",
           "link": "benchmarks/ladder.md"
         },
         {
           "text": "Public measured data (CXIDB)",
           "link": "benchmarks/cxidb.md"
+        },
+        {
+          "text": "CXIDB 3: six arms",
+          "link": "benchmarks/cxidb-3.md"
         },
         {
           "text": "Measured data",
