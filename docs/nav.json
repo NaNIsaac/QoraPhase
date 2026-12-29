@@ -94,6 +94,10 @@
           "link": "benchmarks/outcomes.md"
         },
         {
+          "text": "A second scan",
+          "link": "benchmarks/second-scan.md"
+        },
+        {
           "text": "Time to one kept result",
           "link": "benchmarks/speed.md"
         },

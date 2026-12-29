@@ -130,12 +130,14 @@ def main():
             spans.append((low, high))
             order = chosen[np.argsort(fits[chosen])]
             lowest = agreement([padded(objects[i], intensity.shape) for i in order])
-            error, fit = inner_error(sub, inside), np.median(fits[chosen])
+            error = inner_error(sub, inside) if len(inside) > 1 else np.nan
+            fit = np.median(fits[chosen])
             cost = "1"
             if label == "kept":
                 least, most = wilson(len(chosen), len(fits))
                 cost = f"{len(fits) / len(chosen):.2f} ({1 / most:.2f}-{1 / least:.2f})"
-                boot[name] = draws(sub[np.ix_(inside, inside)], rng)
+                pairs = sub[np.ix_(inside, inside)]
+                boot[name] = draws(pairs, rng) if len(inside) > 1 else []
                 reached = "reached" if error <= 0.09 and fit <= 0.311 else "not reached"
                 verdicts.append(f"{name}: target {reached} ({error:.4f} at {fit:.4f})")
             lines.append(
@@ -144,11 +146,14 @@ def main():
             )
         works = "works" if spans[1][0] > spans[0][1] else "is not shown to work"
         verdicts.append(f"{name}: selection {works}")
-    low, high = np.quantile(boot["QoraPhase, matched"] - boot["lab engine"], [0.025, 0.975])
-    verdicts.append(
-        f"error inside, QoraPhase minus lab: {low:+.3f} to {high:+.3f}, "
-        + ("a tie" if low <= 0 <= high else "they differ")
-    )
+    if all(len(b) for b in boot.values()):
+        low, high = np.quantile(boot["QoraPhase, matched"] - boot["lab engine"], [0.025, 0.975])
+        verdicts.append(
+            f"error inside, QoraPhase minus lab: {low:+.3f} to {high:+.3f}, "
+            + ("a tie" if low <= 0 <= high else "they differ")
+        )
+    else:
+        verdicts.append("error inside: not defined, an engine's largest outcome is a single start")
     text = "\n".join(lines) + "\n\n" + "\n".join(f"- {v}" for v in verdicts) + "\n"
     (out / "keep.md").write_text(text, encoding="utf-8")
     print(text)
