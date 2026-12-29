@@ -103,6 +103,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--data", required=True)
     parser.add_argument("--out", required=True, help="folder with the scores of share.py")
+    parser.add_argument("--cutoff", type=float, default=CUTOFF, help="dataset A's by default")
     args = parser.parse_args()
     out = Path(args.out)
     intensity = load_intensity(args.data)
@@ -121,7 +122,7 @@ def main():
         spans = []
         for label, chosen in (
             ("all", np.arange(len(fits))),
-            ("kept", np.flatnonzero(fits <= CUTOFF)),
+            ("kept", np.flatnonzero(fits <= args.cutoff)),
         ):
             sub = errors[np.ix_(chosen, chosen)]
             inside = largest_outcome(sub)

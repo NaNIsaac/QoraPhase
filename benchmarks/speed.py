@@ -203,10 +203,10 @@ def fresh(args):
     from split import load_intensity
 
     out = Path(args.out)
-    batch = json.loads((out / "speed.json").read_text(encoding="utf-8"))["batch"]
+    out.mkdir(parents=True, exist_ok=True)
     intensity = load_intensity(args.data)
-    for k in range(FRESH // STARTS):
-        seconds, runs = solve(intensity, STARTS, batch, seed=100 + k)
+    for k in range(args.count // STARTS):
+        seconds, runs = solve(intensity, STARTS, 1, seed=args.seed + k)
         # The names share.py scores as the matched recipe.
         save(out / f"M.{k}.npz", runs, intensity, seconds / STARTS)
 
@@ -283,6 +283,8 @@ def main():
     parser.add_argument("what", choices=("check", "time", "fresh", "parts", "table"))
     parser.add_argument("--data")
     parser.add_argument("--out", required=True, help="local folder with the lab's start-<seed>.mat")
+    parser.add_argument("--seed", type=int, default=100, help="first seed, for fresh")
+    parser.add_argument("--count", type=int, default=FRESH, help="starts, for fresh")
     parser.add_argument("--lab", help="scores of the lab engine's 60 runs, for table")
     args = parser.parse_args()
     if args.what != "table" and not args.data:
