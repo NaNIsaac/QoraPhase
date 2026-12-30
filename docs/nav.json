@@ -78,6 +78,10 @@
           "link": "bcdi-support.md"
         },
         {
+          "text": "Findings",
+          "link": "FINDINGS.md"
+        },
+        {
           "text": "Five questions on measured data",
           "link": "benchmarks/summary.md"
         },
